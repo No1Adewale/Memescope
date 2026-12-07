@@ -82,7 +82,7 @@ const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   },
   swap: {
     title: 'MemeScope Swap',
-    subtitle: 'Quote and route preview powered by Jupiter Swap API v2 (no transactions executed).',
+    subtitle: 'Explore token routes, preview live quotes and execute swaps securely with Phantom using Jupiter Swap API v2.',
   },
   insights: {
     title: 'Beginner-Friendly Market Insights',
