@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   Compass,
   Flame,
@@ -404,13 +405,34 @@ export default function App() {
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <span
-              className={`hidden md:inline text-xs font-mono whitespace-nowrap ${
+              title={
+                overview?.source === 'sample'
+                  ? 'Sample Snapshot · Offline Mode'
+                  : `Live Data by CoinGecko API${fetchedTimeLabel ? ` · Updated ${fetchedTimeLabel}` : ''}`
+              }
+              aria-label={
+                overview?.source === 'sample'
+                  ? 'Data source: Sample Snapshot (Offline Mode)'
+                  : `Data source: Live CoinGecko API${fetchedTimeLabel ? `, updated ${fetchedTimeLabel}` : ''}`
+              }
+              className={`inline-flex items-center gap-1.5 text-xs font-mono whitespace-nowrap ${
                 overview?.source === 'sample' ? 'text-amber-400' : 'text-slate-400'
               }`}
             >
-              {overview?.source === 'sample'
-                ? 'Sample Snapshot · Offline Mode'
-                : `Data by CoinGecko API${fetchedTimeLabel ? ` · ${fetchedTimeLabel}` : ''}`}
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  overview?.source === 'sample' ? 'bg-amber-400' : 'bg-emerald-400'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="md:hidden text-[11px]">
+                {overview?.source === 'sample' ? 'Sample' : 'CoinGecko'}
+              </span>
+              <span className="hidden md:inline">
+                {overview?.source === 'sample'
+                  ? 'Sample Snapshot · Offline Mode'
+                  : `Data by CoinGecko API${fetchedTimeLabel ? ` · ${fetchedTimeLabel}` : ''}`}
+              </span>
             </span>
 
             <button
@@ -441,22 +463,59 @@ export default function App() {
 
         {/* Viewport Container */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1400px] w-full mx-auto space-y-6">
-          {/* Transparent Data Provenance Notice when Sample Fallback is active */}
-          {overview?.source === 'sample' && (
+          {/* Non-blocking manual refresh error banner when previous overview data is preserved */}
+          {loadError && overview && (
+            <div
+              role="alert"
+              className="px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-200"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <strong className="font-semibold text-rose-300">Refresh Failed: </strong>
+                  <span>{loadError} Showing previously loaded market data.</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => fetchOverview(true)}
+                  disabled={refreshing}
+                  className="px-3 py-1.5 rounded-md bg-rose-500/20 hover:bg-rose-500/30 disabled:opacity-50 text-rose-100 font-medium transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {refreshing ? 'Retrying...' : 'Retry'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLoadError(null)}
+                  aria-label="Dismiss refresh error"
+                  className="p-1 text-rose-300/80 hover:text-rose-100 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Transparent Data Provenance / Partial Failure Notice */}
+          {overview && (overview.source === 'sample' || Boolean(overview.sampleNotice)) && (
             <div
               role="status"
               className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200"
             >
               <div>
-                <strong className="font-semibold text-amber-300">Sample Data Active: </strong>
-                <span>{overview.sampleNotice}</span>
+                <strong className="font-semibold text-amber-300">
+                  {overview.source === 'sample' ? 'Sample Data Active: ' : 'Partial CoinGecko Notice: '}
+                </strong>
+                <span>{overview.sampleNotice ?? 'Some market metrics are temporarily unavailable.'}</span>
               </div>
               <button
                 type="button"
                 onClick={() => fetchOverview(true)}
-                className="px-3 py-1.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 font-medium transition-colors cursor-pointer whitespace-nowrap"
+                disabled={refreshing}
+                className="px-3 py-1.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 text-amber-100 font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
-                Retry Live CoinGecko
+                {overview.source === 'sample' ? 'Retry Live CoinGecko' : 'Retry Refresh'}
               </button>
             </div>
           )}
