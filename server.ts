@@ -44,7 +44,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const LAMPORTS_PER_SOL = 1_000_000_000;
 const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SOLANA_SIGNATURE_RE = /^[1-9A-HJ-NP-Za-km-z]{64,96}$/;
-const COINGECKO_ID_RE = /^[a-z0-9][a-z0-9._-]{0,120}$/;
+const COINGECKO_ID_RE = /^[a-z0-9][a-z0-9.+_-]{0,120}$/;
 const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const SPL_TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 
@@ -296,9 +296,9 @@ function parseCoinGeckoErrorPayload(
   };
 }
 
-async function fetchCoinGeckoJson<T>(endpoint: string): Promise<T> {
+async function fetchCoinGeckoJson<T>(endpoint: string, timeoutMs = 9000): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -420,6 +420,165 @@ async function testCoinGeckoPing(): Promise<{
   }
 }
 
+interface CoinGeckoEndpointCheck {
+  name: string;
+  endpoint: string;
+  ok: boolean;
+  httpStatus: number;
+  durationMs: number;
+  itemCount: number | null;
+  error: string | null;
+  errorCode: number | null;
+}
+
+async function runCoinGeckoDiagnostics(): Promise<{
+  ok: boolean;
+  baseUrl: string;
+  hasApiKeyConfigured: boolean;
+  checkedAt: string;
+  checks: CoinGeckoEndpointCheck[];
+}> {
+  const apiKey = process.env.COINGECKO_API_KEY?.trim();
+  const checkedAt = new Date().toISOString();
+
+  const targets: Array<{
+    name: string;
+    endpoint: string;
+    timeoutMs?: number;
+    countItems: (data: unknown) => number | null;
+  }> = [
+    {
+      name: 'ping',
+      endpoint: '/ping',
+      countItems: () => null,
+    },
+    {
+      name: 'markets_solana_memes',
+      endpoint:
+        '/coins/markets?vs_currency=usd&category=solana-meme-coins&order=market_cap_desc&per_page=40&page=1&sparkline=true&price_change_percentage=24h,7d',
+      countItems: (d) => (Array.isArray(d) ? d.length : null),
+    },
+    {
+      name: 'markets_benchmarks',
+      endpoint:
+        '/coins/markets?vs_currency=usd&ids=solana,bitcoin,ethereum&order=market_cap_desc&per_page=10&page=1&sparkline=true&price_change_percentage=24h,7d',
+      countItems: (d) => (Array.isArray(d) ? d.length : null),
+    },
+    {
+      name: 'search_trending',
+      endpoint: '/search/trending',
+      countItems: (d) => {
+        const obj = d as { coins?: unknown[] } | null;
+        return Array.isArray(obj?.coins) ? obj.coins.length : null;
+      },
+    },
+    {
+      name: 'global',
+      endpoint: '/global',
+      countItems: (d) => ((d as { data?: unknown } | null)?.data ? 1 : 0),
+    },
+    {
+      name: 'simple_price',
+      endpoint: '/simple/price?ids=solana&vs_currencies=usd&include_24hr_change=true',
+      countItems: (d) =>
+        d && typeof d === 'object' ? Object.keys(d as Record<string, unknown>).length : null,
+    },
+    {
+      name: 'search',
+      endpoint: '/search?query=bonk',
+      countItems: (d) => {
+        const obj = d as { coins?: unknown[] } | null;
+        return Array.isArray(obj?.coins) ? obj.coins.length : null;
+      },
+    },
+    {
+      name: 'coin_detail_solana',
+      endpoint:
+        '/coins/solana?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=true',
+      countItems: (d) => ((d as { id?: unknown } | null)?.id ? 1 : 0),
+    },
+    {
+      name: 'market_chart_solana_7d',
+      endpoint: '/coins/solana/market_chart?vs_currency=usd&days=7',
+      countItems: (d) => {
+        const obj = d as { prices?: unknown[] } | null;
+        return Array.isArray(obj?.prices) ? obj.prices.length : null;
+      },
+    },
+  ];
+
+  const checks: CoinGeckoEndpointCheck[] = [];
+  for (const target of targets) {
+    const started = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), target.timeoutMs ?? 9000);
+    try {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'User-Agent': 'MemeScope-Analytics/1.0',
+      };
+      if (apiKey) {
+        headers['x-cg-pro-api-key'] = apiKey;
+      }
+      const response = await fetch(`${COINGECKO_BASE}${target.endpoint}`, {
+        headers,
+        signal: controller.signal,
+      });
+      const bodyText = await response.text();
+      if (!response.ok) {
+        const parsedErr = parseCoinGeckoErrorPayload(bodyText, response.status);
+        checks.push({
+          name: target.name,
+          endpoint: target.endpoint.split('?')[0],
+          ok: false,
+          httpStatus: response.status,
+          durationMs: Date.now() - started,
+          itemCount: null,
+          error: parsedErr.message,
+          errorCode: parsedErr.errorCode,
+        });
+      } else {
+        const parsed = bodyText ? (JSON.parse(bodyText) as unknown) : {};
+        checks.push({
+          name: target.name,
+          endpoint: target.endpoint.split('?')[0],
+          ok: true,
+          httpStatus: response.status,
+          durationMs: Date.now() - started,
+          itemCount: target.countItems(parsed),
+          error: null,
+          errorCode: null,
+        });
+      }
+    } catch (err) {
+      checks.push({
+        name: target.name,
+        endpoint: target.endpoint.split('?')[0],
+        ok: false,
+        httpStatus: 502,
+        durationMs: Date.now() - started,
+        itemCount: null,
+        error:
+          err instanceof Error
+            ? sanitizeServerError(err.message)
+            : 'CoinGecko diagnostic request failed',
+        errorCode: null,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    await sleep(120);
+  }
+
+  return {
+    ok: checks.every((c) => c.ok),
+    baseUrl: COINGECKO_BASE,
+    hasApiKeyConfigured: Boolean(apiKey),
+    checkedAt,
+    checks,
+  };
+}
+
 function mapRawCoin(raw: Record<string, unknown>, category: 'solana-meme' | 'major'): MarketToken {
   const sparkRaw = raw.sparkline_in_7d as { price?: number[] } | undefined;
   return {
@@ -467,6 +626,8 @@ async function loadMarketOverview(forceRefresh = false): Promise<MarketOverviewR
   }
 
   try {
+    const partialFailures: string[] = [];
+
     const memesRaw = await fetchCoinGeckoJson<Record<string, unknown>[]>(
       '/coins/markets?vs_currency=usd&category=solana-meme-coins&order=market_cap_desc&per_page=40&page=1&sparkline=true&price_change_percentage=24h,7d'
     );
@@ -474,23 +635,32 @@ async function loadMarketOverview(forceRefresh = false): Promise<MarketOverviewR
 
     const benchmarksRaw = await fetchCoinGeckoJson<Record<string, unknown>[]>(
       '/coins/markets?vs_currency=usd&ids=solana,bitcoin,ethereum&order=market_cap_desc&per_page=10&page=1&sparkline=true&price_change_percentage=24h,7d'
-    ).catch(() => [] as Record<string, unknown>[]);
+    ).catch((err: unknown) => {
+      const msg = err instanceof Error ? sanitizeServerError(err.message) : 'unavailable';
+      partialFailures.push(`benchmarks (${msg})`);
+      return [] as Record<string, unknown>[];
+    });
     await sleep(250);
 
     const trendingRaw = await fetchCoinGeckoJson<{
       coins?: Array<{ item?: Record<string, unknown> }>;
-    }>('/search/trending').catch(() => ({ coins: [] }));
+    }>('/search/trending').catch((err: unknown) => {
+      const msg = err instanceof Error ? sanitizeServerError(err.message) : 'unavailable';
+      partialFailures.push(`trending (${msg})`);
+      return { coins: [] };
+    });
     await sleep(250);
 
     const globalRaw = await fetchCoinGeckoJson<{ data?: Record<string, unknown> }>('/global').catch(
-      () => ({ data: undefined })
+      (err: unknown) => {
+        const msg = err instanceof Error ? sanitizeServerError(err.message) : 'unavailable';
+        partialFailures.push(`global (${msg})`);
+        return { data: undefined };
+      }
     );
 
     const solanaMemes = memesRaw.map((c) => mapRawCoin(c, 'solana-meme'));
-    const benchmarks =
-      benchmarksRaw.length > 0
-        ? benchmarksRaw.map((c) => mapRawCoin(c, 'major'))
-        : SAMPLE_BENCHMARKS;
+    const benchmarks = benchmarksRaw.map((c) => mapRawCoin(c, 'major'));
 
     const trendingCoins = (trendingRaw.coins ?? [])
       .slice(0, 10)
@@ -543,7 +713,7 @@ async function loadMarketOverview(forceRefresh = false): Promise<MarketOverviewR
       : {
           total_market_cap_usd: benchmarks.reduce((a, b) => a + b.market_cap, 0),
           total_volume_24h_usd: benchmarks.reduce((a, b) => a + b.total_volume, 0),
-          btc_dominance: 57.5,
+          btc_dominance: 0,
           market_cap_change_percentage_24h:
             benchmarks[1]?.price_change_percentage_24h ?? 0,
           active_cryptocurrencies: solanaMemes.length + benchmarks.length,
@@ -553,22 +723,30 @@ async function loadMarketOverview(forceRefresh = false): Promise<MarketOverviewR
       source: 'live',
       provider: 'CoinGecko API v3',
       fetchedAt: new Date().toISOString(),
+      ...(partialFailures.length > 0
+        ? {
+            sampleNotice: `Partial CoinGecko data unavailable: ${partialFailures.join(', ')}.`,
+          }
+        : {}),
       solanaMemes,
       benchmarks,
       trending,
       global: globalSummary,
     };
 
-    overviewCache.entry = {
-      data: payload,
-      expiresAt: now + 120_000,
-    };
+    if (partialFailures.length === 0) {
+      overviewCache.entry = {
+        data: payload,
+        expiresAt: now + 120_000,
+      };
+    }
     return payload;
   } catch (err) {
     if (overviewCache.entry && overviewCache.entry.data.source === 'live') {
       return overviewCache.entry.data;
     }
-    const message = err instanceof Error ? err.message : 'Network error';
+    const message = err instanceof Error ? sanitizeServerError(err.message) : 'Network error';
+    console.error(`[CoinGecko] overview fallback to sample snapshot: ${message}`);
     return getSampleOverview(
       `CoinGecko live feed could not be reached (${message}). Showing clearly labeled sample market data.`
     );
@@ -739,7 +917,7 @@ async function getVerifiedSolanaMintMap(): Promise<Map<string, VerifiedMintMeta>
           name?: string;
           platforms?: Record<string, string>;
         }>
-      >('/coins/list?include_platform=true');
+      >('/coins/list?include_platform=true', 15_000);
 
       const nextMap = new Map<string, VerifiedMintMeta>();
       for (const coin of list) {
@@ -2289,9 +2467,19 @@ async function createApp() {
     res.json(status);
   });
 
-  app.get('/api/coingecko/ping', async (_req, res) => {
+  app.get('/api/coingecko/ping', async (req, res) => {
+    if (req.query.full === 'true') {
+      const report = await runCoinGeckoDiagnostics();
+      res.status(report.ok ? 200 : 502).json(report);
+      return;
+    }
     const ping = await testCoinGeckoPing();
     res.status(ping.ok ? 200 : ping.httpStatus).json(ping);
+  });
+
+  app.get('/api/coingecko/diagnostics', async (_req, res) => {
+    const report = await runCoinGeckoDiagnostics();
+    res.status(report.ok ? 200 : 502).json(report);
   });
 
   app.get('/api/market/overview', async (_req, res) => {
@@ -2340,7 +2528,9 @@ async function createApp() {
       }));
       searchCache.set(cacheKey, { data: results, expiresAt: Date.now() + 120_000 });
       res.json({ source: 'live', results });
-    } catch {
+    } catch (err) {
+      const errMsg = err instanceof Error ? sanitizeServerError(err.message) : 'unavailable';
+      console.error(`[CoinGecko] search fallback (${errMsg})`);
       const pool = [
         ...(overviewCache.entry?.data.solanaMemes ?? SAMPLE_SOLANA_MEMES),
         ...(overviewCache.entry?.data.benchmarks ?? SAMPLE_BENCHMARKS),
@@ -2453,7 +2643,9 @@ async function createApp() {
 
       detailCache.set(id, { data: tokenDetail, expiresAt: Date.now() + 120_000 });
       res.json(tokenDetail);
-    } catch {
+    } catch (err) {
+      const errMsg = err instanceof Error ? sanitizeServerError(err.message) : 'unavailable';
+      console.error(`[CoinGecko] coin detail fallback (${id}): ${errMsg}`);
       const liveCachedToken = findCachedToken(id);
       if (liveCachedToken && overviewCache.entry?.data.source === 'live') {
         res.json({
@@ -2520,7 +2712,9 @@ async function createApp() {
       };
       chartCache.set(cacheKey, { data: payload, expiresAt: Date.now() + 120_000 });
       res.json(payload);
-    } catch {
+    } catch (err) {
+      const errMsg = err instanceof Error ? sanitizeServerError(err.message) : 'unavailable';
+      console.error(`[CoinGecko] chart fallback (${id}, ${days}d): ${errMsg}`);
       const cachedToken = findCachedToken(id);
       if (days === 7 && cachedToken?.sparkline_in_7d?.price?.length) {
         const spark = cachedToken.sparkline_in_7d.price;

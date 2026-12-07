@@ -101,7 +101,12 @@ export function TokenDetailView({
     setChartState((prev) => ({ ...prev, loading: true }));
 
     fetch(`/api/coins/${encodeURIComponent(tokenId)}/chart?days=${days}`)
-      .then((res) => res.json() as Promise<TokenChartResponse>)
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`Chart endpoint returned HTTP ${res.status}`);
+        }
+        return (await res.json()) as TokenChartResponse;
+      })
       .then((data) => {
         if (cancelled) return;
         setChartState({
