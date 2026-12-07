@@ -48,14 +48,17 @@ MemeScope unifies these workflows: all CoinGecko pricing and Solana RPC lookups 
 
 ## Screenshots
 
-> Replace these placeholder paths with captured images before final hackathon submission (for example under `docs/screenshots/`).
+### 1. Market Overview & Live CoinGecko Chart
+![MemeScope Market Overview](./public/assets/aistudio/dashboard_c12c9223.png)
 
-| View | Screenshot Placeholder |
-| --- | --- |
-| **Market Overview & Live Chart** | `![MemeScope Market Overview](./docs/screenshots/01-market-overview.png)` |
-| **Solana Portfolio Intelligence** | `![MemeScope Solana Portfolio Intelligence](./docs/screenshots/02-portfolio-intelligence.png)` |
-| **Token Explorer & Deep-Dive Analytics** | `![MemeScope Token Explorer & Detail](./docs/screenshots/03-token-explorer-detail.png)` |
-| **MemeScope Swap (Jupiter V2 + Phantom)** | `![MemeScope Swap Confirmation Flow](./docs/screenshots/04-jupiter-swap-modal.png)` |
+### 2. Token Explorer (43 Tracked Markets & 7d Sparklines)
+![MemeScope Token Explorer](./public/assets/aistudio/explorer_3080be43.PNG)
+
+### 3. Solana Portfolio Intelligence & Allocation Breakdown
+![MemeScope Solana Portfolio Intelligence](./public/assets/aistudio/portfolio_e4170004.PNG)
+
+### 4. MemeScope Swap (Jupiter Swap API v2 + Route Breakdown)
+![MemeScope Swap](./public/assets/aistudio/swap_6da0b2d0.PNG)
 
 ---
 
